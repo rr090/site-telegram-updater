@@ -1,4 +1,3 @@
-# .github/workflows/publish.yml
 name: Publish to Telegram and Site
 on:
   schedule:
@@ -17,13 +16,15 @@ jobs:
         with:
           node-version: '20'
 
+      - name: Install dependencies
+        run: npm install
+
       - name: Run publishing script
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          API_SECRET: ${{ secrets.API_SECRET }}
-          API_BASE_URL: ${{ secrets.API_BASE_URL }}
-          SOURCE_QUOTES_URL: ${{ secrets.SOURCE_QUOTES_URL }}
-          SOURCE_ANNOUNCEMENTS_URL: ${{ secrets.SOURCE_ANNOUNCEMENTS_URL }}
-          SOURCE_WEEKLY_URL: ${{ secrets.SOURCE_WEEKLY_URL }}
+          FTP_HOST: ${{ secrets.FTP_HOST }}
+          FTP_USER: ${{ secrets.FTP_USER }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_DIR: ${{ secrets.FTP_DIR }}
         run: node src/main.js
