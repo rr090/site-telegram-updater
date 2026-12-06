@@ -41,8 +41,21 @@ async function main() {
       secure: false
     });
     
+    console.log('Успешное подключение. Текущая директория:');
+    const currentDir = await client.pwd();
+    console.log(currentDir);
+    
+    console.log('Список файлов в текущей директории:');
+    const files = await client.list();
+    files.forEach(f => console.log(f.name + (f.isDirectory ? '/' : '')));
+    
     const ftpDir = process.env.FTP_DIR;
+    console.log('Переход в директорию:', ftpDir);
     await client.ensureDir(ftpDir);
+    
+    console.log('Список файлов в ' + ftpDir + ':');
+    const filesInDir = await client.list();
+    filesInDir.forEach(f => console.log(f.name + (f.isDirectory ? '/' : '')));
 
     console.log('Скачивание исходных файлов...');
     await client.downloadTo('quotes.json', ftpDir + '/quotes.json');
