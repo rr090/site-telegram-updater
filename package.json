@@ -1,0 +1,7 @@
+{
+  "name": "site-updater",
+  "version": "1.0.0",
+  "dependencies": {
+    "basic-ftp": "^5.0.4"
+  }
+}
