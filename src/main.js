@@ -3,6 +3,7 @@ const https = require('https');
 const ftp = require('basic-ftp');
 
 async function sendTelegram(text) {
+  console.log('Отправка в Telegram:', text.substring(0, 50) + '...');
   const url = 'https://api.telegram.org/bot' + process.env.TELEGRAM_BOT_TOKEN + '/sendMessage';
   const postData = JSON.stringify({ 
     chat_id: process.env.TELEGRAM_CHAT_ID, 
@@ -18,6 +19,7 @@ async function sendTelegram(text) {
       let data = '';
       res.on('data', chunk => data += chunk);
       res.on('end', () => {
+        console.log('Telegram ответ:', res.statusCode, data.substring(0, 100));
         if (res.statusCode >= 200 && res.statusCode < 300) resolve();
         else reject(new Error('Telegram error: ' + data));
       });
@@ -45,10 +47,14 @@ async function main() {
     console.log('Переход в директорию:', ftpDir);
     await client.ensureDir(ftpDir);
     
+    const currentDir = await client.pwd();
+    console.log('Текущая директория после ensureDir:', currentDir);
+    
     console.log('Скачивание исходных файлов...');
     await client.downloadTo('quotes.json', 'quotes.json');
     await client.downloadTo('announcements.json', 'announcements.json');
     await client.downloadTo('weekly.json', 'weekly.json');
+    console.log('Исходные файлы скачаны.');
     
     let state = { 
       lastQuoteDate: '', 
@@ -71,28 +77,43 @@ async function main() {
     const quotes = JSON.parse(fs.readFileSync('quotes.json', 'utf8'));
     const announcements = JSON.parse(fs.readFileSync('announcements.json', 'utf8'));
     const weekly = JSON.parse(fs.readFileSync('weekly.json', 'utf8'));
+    
+    console.log('Цитат загружено:', quotes.length);
+    console.log('Объявлений загружено:', announcements.length);
 
     const now = new Date();
     const today = now.toISOString().split('T')[0];
     const currentDay = now.toLocaleDateString('en-US', { weekday: 'long' }).toLowerCase();
     const currentHour = now.getHours();
     const currentTimestamp = Math.floor(now.getTime() / 1000);
+    
+    console.log('Сегодня:', today);
+    console.log('День недели:', currentDay);
+    console.log('Час:', currentHour);
+    console.log('Последняя публикация цитаты:', state.lastQuoteDate);
 
     let siteData = { quote: '', announcements: [], weekly: '' };
 
     if (state.lastQuoteDate !== today) {
+      console.log('Публикуем новую цитату...');
       const randomQuote = quotes[Math.floor(Math.random() * quotes.length)];
       siteData.quote = randomQuote;
       await sendTelegram('<b>Цитата дня:</b>\n\n' + randomQuote);
       state.lastQuoteDate = today;
       state.currentQuote = randomQuote;
+      console.log('Цитата опубликована.');
     } else {
+      console.log('Цитата сегодня уже публиковалась.');
       siteData.quote = state.currentQuote || '';
     }
 
+    console.log('Обработка объявлений...');
     for (const ann of announcements) {
       const annId = ann.id || ann.text.substring(0, 30);
+      console.log('Объявление:', annId);
+      
       if (!state.announcements[annId]) {
+        console.log('Новое объявление, публикуем...');
         state.announcements[annId] = { startTime: currentTimestamp, expired: false };
         await sendTelegram('<b>Объявление:</b>\n\n' + ann.text);
       }
@@ -101,6 +122,7 @@ async function main() {
       const ttl = ann.ttlHours || 0;
       if (ttl > 0 && (currentTimestamp - annState.startTime) > (ttl * 3600)) {
         annState.expired = true;
+        console.log('Объявление истекло.');
       }
       
       if (!annState.expired) {
@@ -109,24 +131,34 @@ async function main() {
     }
 
     const slotId = today + '_' + currentDay + '_' + currentHour;
+    console.log('Проверка недельного расписания, слот:', slotId);
     if (weekly[currentDay] && weekly[currentDay][currentHour] && !state.weeklySlots[slotId]) {
+      console.log('Публикуем недельное расписание...');
       let text = weekly[currentDay][currentHour];
       text = text.replace(/\[.*?\]/g, '').trim();
       siteData.weekly = text;
       await sendTelegram('<b>Расписание:</b>\n\n' + text);
       state.weeklySlots[slotId] = true;
       state.currentWeeklyText = text;
+      console.log('Расписание опубликовано.');
     } else if (state.currentWeeklyText && state.lastWeeklyDate === today) {
       siteData.weekly = state.currentWeeklyText;
+      console.log('Используем текущее расписание.');
+    } else {
+      console.log('Нет расписания для текущего времени.');
     }
     state.lastWeeklyDate = today;
 
+    console.log('Сохраняем локальные файлы...');
     fs.writeFileSync('site-data.json', JSON.stringify(siteData, null, 2));
     fs.writeFileSync('state.json', JSON.stringify(state, null, 2));
+    console.log('Локальные файлы сохранены.');
 
     console.log('Загрузка результатов обратно на хостинг...');
     await client.uploadFrom('site-data.json', 'site-data.json');
+    console.log('site-data.json загружен.');
     await client.uploadFrom('state.json', 'state.json');
+    console.log('state.json загружен.');
     
     console.log('Успешно завершено.');
   } catch (err) {
