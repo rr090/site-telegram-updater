@@ -1,1 +1,29 @@
+# .github/workflows/publish.yml
+name: Publish to Telegram and Site
+on:
+  schedule:
+    - cron: '0 * * * *'
+  workflow_dispatch:
 
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Run publishing script
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          API_SECRET: ${{ secrets.API_SECRET }}
+          API_BASE_URL: ${{ secrets.API_BASE_URL }}
+          SOURCE_QUOTES_URL: ${{ secrets.SOURCE_QUOTES_URL }}
+          SOURCE_ANNOUNCEMENTS_URL: ${{ secrets.SOURCE_ANNOUNCEMENTS_URL }}
+          SOURCE_WEEKLY_URL: ${{ secrets.SOURCE_WEEKLY_URL }}
+        run: node src/main.js
