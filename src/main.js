@@ -41,26 +41,14 @@ async function main() {
       secure: false
     });
     
-    console.log('Успешное подключение. Текущая директория:');
-    const currentDir = await client.pwd();
-    console.log(currentDir);
-    
-    console.log('Список файлов в текущей директории:');
-    const files = await client.list();
-    files.forEach(f => console.log(f.name + (f.isDirectory ? '/' : '')));
-    
     const ftpDir = process.env.FTP_DIR;
     console.log('Переход в директорию:', ftpDir);
     await client.ensureDir(ftpDir);
     
-    console.log('Список файлов в ' + ftpDir + ':');
-    const filesInDir = await client.list();
-    filesInDir.forEach(f => console.log(f.name + (f.isDirectory ? '/' : '')));
-
     console.log('Скачивание исходных файлов...');
-    await client.downloadTo('quotes.json', ftpDir + '/quotes.json');
-    await client.downloadTo('announcements.json', ftpDir + '/announcements.json');
-    await client.downloadTo('weekly.json', ftpDir + '/weekly.json');
+    await client.downloadTo('quotes.json', 'quotes.json');
+    await client.downloadTo('announcements.json', 'announcements.json');
+    await client.downloadTo('weekly.json', 'weekly.json');
     
     let state = { 
       lastQuoteDate: '', 
@@ -72,8 +60,9 @@ async function main() {
     };
     
     try {
-      await client.downloadTo('state.json', ftpDir + '/state.json');
+      await client.downloadTo('state.json', 'state.json');
       state = JSON.parse(fs.readFileSync('state.json', 'utf8'));
+      console.log('Файл state.json загружен.');
     } catch (e) {
       console.log('Файл state.json не найден, начинаем с чистого листа.');
     }
@@ -136,8 +125,8 @@ async function main() {
     fs.writeFileSync('state.json', JSON.stringify(state, null, 2));
 
     console.log('Загрузка результатов обратно на хостинг...');
-    await client.uploadFrom('site-data.json', ftpDir + '/site-data.json');
-    await client.uploadFrom('state.json', ftpDir + '/state.json');
+    await client.uploadFrom('site-data.json', 'site-data.json');
+    await client.uploadFrom('state.json', 'state.json');
     
     console.log('Успешно завершено.');
   } catch (err) {
