@@ -128,7 +128,7 @@ async function main() {
       const annId = ann.id || ann.text.substring(0, 30);
       if (!state.announcements[annId]) {
         state.announcements[annId] = { startTime: currentTimestamp, expired: false };
-        await sendTelegram('<b>Объявление:</b>\n\n' + ann.text);
+        await sendTelegram(ann.text);
       }
       const annState = state.announcements[annId];
       const ttl = ann.ttlHours || 0;
@@ -155,7 +155,7 @@ async function main() {
       let text = weekly[currentDay][currentHour];
       text = text.replace(/\[.*?\]/g, '').trim();
       siteData.weekly = text;
-      await sendTelegram('<b>Расписание:</b>\n\n' + text);
+      await sendTelegram(text);
       state.weeklySlots[slotId] = true;
       state.currentWeeklyText = text;
       console.log('Расписание успешно опубликовано.');
