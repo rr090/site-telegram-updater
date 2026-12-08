@@ -47,9 +47,6 @@ async function main() {
     console.log('Переход в директорию:', ftpDir);
     await client.ensureDir(ftpDir);
     
-    const currentDir = await client.pwd();
-    console.log('Текущая директория после ensureDir:', currentDir);
-    
     console.log('Скачивание исходных файлов...');
     await client.downloadTo('quotes.json', 'quotes.json');
     await client.downloadTo('announcements.json', 'announcements.json');
@@ -82,14 +79,20 @@ async function main() {
     console.log('Объявлений загружено:', announcements.length);
 
     const now = new Date();
-    const today = now.toISOString().split('T')[0];
-    const currentDay = now.toLocaleDateString('en-US', { weekday: 'long' }).toLowerCase();
-    const currentHour = now.getHours();
+    const moscowTime = new Date(now.toLocaleString("en-US", { timeZone: "Europe/Moscow" }));
+    
+    const year = moscowTime.getFullYear();
+    const month = String(moscowTime.getMonth() + 1).padStart(2, '0');
+    const day = String(moscowTime.getDate()).padStart(2, '0');
+    const today = year + '-' + month + '-' + day;
+    
+    const currentDay = moscowTime.toLocaleDateString('en-US', { weekday: 'long' }).toLowerCase();
+    const currentHour = moscowTime.getHours();
     const currentTimestamp = Math.floor(now.getTime() / 1000);
     
-    console.log('Сегодня:', today);
-    console.log('День недели:', currentDay);
-    console.log('Час:', currentHour);
+    console.log('Сегодня (МСК):', today);
+    console.log('День недели (МСК):', currentDay);
+    console.log('Час (МСК):', currentHour);
     console.log('Последняя публикация цитаты:', state.lastQuoteDate);
 
     let siteData = { quote: '', announcements: [], weekly: '' };
@@ -132,6 +135,7 @@ async function main() {
 
     const slotId = today + '_' + currentDay + '_' + currentHour;
     console.log('Проверка недельного расписания, слот:', slotId);
+    
     if (weekly[currentDay] && weekly[currentDay][currentHour] && !state.weeklySlots[slotId]) {
       console.log('Публикуем недельное расписание...');
       let text = weekly[currentDay][currentHour];
@@ -145,7 +149,7 @@ async function main() {
       siteData.weekly = state.currentWeeklyText;
       console.log('Используем текущее расписание.');
     } else {
-      console.log('Нет расписания для текущего времени.');
+      console.log('Нет расписания для текущего времени или оно уже опубликовано.');
     }
     state.lastWeeklyDate = today;
 
