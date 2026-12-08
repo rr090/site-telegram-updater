@@ -2,7 +2,11 @@ const fs = require('fs');
 const https = require('https');
 const ftp = require('basic-ftp');
 
-async function sendTelegram(text) {
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+async function sendTelegram(text, retries = 3) {
   console.log('Отправка в Telegram:', text.substring(0, 50) + '...');
   const url = 'https://api.telegram.org/bot' + process.env.TELEGRAM_BOT_TOKEN + '/sendMessage';
   const postData = JSON.stringify({ 
@@ -11,23 +15,41 @@ async function sendTelegram(text) {
     parse_mode: 'HTML' 
   });
   
-  return new Promise((resolve, reject) => {
-    const req = https.request(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(postData) }
-    }, (res) => {
-      let data = '';
-      res.on('data', chunk => data += chunk);
-      res.on('end', () => {
-        console.log('Telegram ответ:', res.statusCode, data.substring(0, 100));
-        if (res.statusCode >= 200 && res.statusCode < 300) resolve();
-        else reject(new Error('Telegram error: ' + data));
+  for (let attempt = 1; attempt <= retries; attempt++) {
+    try {
+      const result = await new Promise((resolve, reject) => {
+        const req = https.request(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(postData) },
+          timeout: 30000
+        }, (res) => {
+          let data = '';
+          res.on('data', chunk => data += chunk);
+          res.on('end', () => {
+            console.log('Telegram ответ:', res.statusCode, data.substring(0, 100));
+            if (res.statusCode >= 200 && res.statusCode < 300) resolve(data);
+            else reject(new Error('Telegram error: ' + data));
+          });
+        });
+        req.on('error', reject);
+        req.on('timeout', () => {
+          req.destroy();
+          reject(new Error('Request timeout'));
+        });
+        req.write(postData);
+        req.end();
       });
-    });
-    req.on('error', reject);
-    req.write(postData);
-    req.end();
-  });
+      return result;
+    } catch (err) {
+      console.log(`Попытка ${attempt}/${retries} не удалась: ${err.message}`);
+      if (attempt < retries) {
+        console.log('Ждем 5 секунд перед повторной попыткой...');
+        await sleep(5000);
+      } else {
+        throw err;
+      }
+    }
+  }
 }
 
 async function main() {
@@ -71,7 +93,6 @@ async function main() {
     const announcements = JSON.parse(fs.readFileSync('announcements.json', 'utf8'));
     const weekly = JSON.parse(fs.readFileSync('weekly.json', 'utf8'));
 
-    // Абсолютно надежное получение московского времени
     const now = new Date();
     const formatter = new Intl.DateTimeFormat('en-US', { 
         timeZone: 'Europe/Moscow', 
@@ -82,8 +103,8 @@ async function main() {
     const get = (type) => parts.find(p => p.type === type).value;
 
     const today = `${get('year')}-${get('month')}-${get('day')}`;
-    const currentDay = get('weekday').toLowerCase(); // например, "monday"
-    const currentHour = parseInt(get('hour'), 10); // например, 5, 6, 14
+    const currentDay = get('weekday').toLowerCase();
+    const currentHour = parseInt(get('hour'), 10);
     
     console.log('=========================================');
     console.log(`[ВРЕМЯ] Сейчас по Москве: ${today}, день: ${currentDay}, час: ${currentHour}`);
@@ -91,7 +112,6 @@ async function main() {
 
     let siteData = { quote: '', announcements: [], weekly: '' };
 
-    // 1. ЦИТАТЫ
     if (state.lastQuoteDate !== today) {
       const randomQuote = quotes[Math.floor(Math.random() * quotes.length)];
       siteData.quote = randomQuote;
@@ -103,7 +123,6 @@ async function main() {
       siteData.quote = state.currentQuote || '';
     }
 
-    // 2. ОБЪЯВЛЕНИЯ
     const currentTimestamp = Math.floor(now.getTime() / 1000);
     for (const ann of announcements) {
       const annId = ann.id || ann.text.substring(0, 30);
@@ -121,7 +140,6 @@ async function main() {
       }
     }
 
-    // 3. НЕДЕЛЬНОЕ РАСПИСАНИЕ (МОЛИТВЫ)
     const slotId = today + '_' + currentDay + '_' + currentHour;
     console.log(`[ПРОВЕРКА РАСПИСАНИЯ] Ищем слот: день="${currentDay}", час="${currentHour}"`);
     
@@ -149,7 +167,6 @@ async function main() {
     }
     state.lastWeeklyDate = today;
 
-    // Сохранение и загрузка
     fs.writeFileSync('site-data.json', JSON.stringify(siteData, null, 2));
     fs.writeFileSync('state.json', JSON.stringify(state, null, 2));
 
