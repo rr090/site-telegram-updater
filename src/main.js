@@ -44,14 +44,12 @@ async function main() {
     });
     
     const ftpDir = process.env.FTP_DIR;
-    console.log('Переход в директорию:', ftpDir);
     await client.ensureDir(ftpDir);
     
     console.log('Скачивание исходных файлов...');
     await client.downloadTo('quotes.json', 'quotes.json');
     await client.downloadTo('announcements.json', 'announcements.json');
     await client.downloadTo('weekly.json', 'weekly.json');
-    console.log('Исходные файлы скачаны.');
     
     let state = { 
       lastQuoteDate: '', 
@@ -65,40 +63,36 @@ async function main() {
     try {
       await client.downloadTo('state.json', 'state.json');
       state = JSON.parse(fs.readFileSync('state.json', 'utf8'));
-      console.log('Файл state.json загружен.');
     } catch (e) {
       console.log('Файл state.json не найден, начинаем с чистого листа.');
     }
 
-    console.log('Обработка данных...');
     const quotes = JSON.parse(fs.readFileSync('quotes.json', 'utf8'));
     const announcements = JSON.parse(fs.readFileSync('announcements.json', 'utf8'));
     const weekly = JSON.parse(fs.readFileSync('weekly.json', 'utf8'));
-    
-    console.log('Цитат загружено:', quotes.length);
-    console.log('Объявлений загружено:', announcements.length);
 
+    // Абсолютно надежное получение московского времени
     const now = new Date();
-    const moscowTime = new Date(now.toLocaleString("en-US", { timeZone: "Europe/Moscow" }));
+    const formatter = new Intl.DateTimeFormat('en-US', { 
+        timeZone: 'Europe/Moscow', 
+        year: 'numeric', month: '2-digit', day: '2-digit', 
+        weekday: 'long', hour: '2-digit', hour12: false 
+    });
+    const parts = formatter.formatToParts(now);
+    const get = (type) => parts.find(p => p.type === type).value;
+
+    const today = `${get('year')}-${get('month')}-${get('day')}`;
+    const currentDay = get('weekday').toLowerCase(); // например, "monday"
+    const currentHour = parseInt(get('hour'), 10); // например, 5, 6, 14
     
-    const year = moscowTime.getFullYear();
-    const month = String(moscowTime.getMonth() + 1).padStart(2, '0');
-    const day = String(moscowTime.getDate()).padStart(2, '0');
-    const today = year + '-' + month + '-' + day;
-    
-    const currentDay = moscowTime.toLocaleDateString('en-US', { weekday: 'long' }).toLowerCase();
-    const currentHour = moscowTime.getHours();
-    const currentTimestamp = Math.floor(now.getTime() / 1000);
-    
-    console.log('Сегодня (МСК):', today);
-    console.log('День недели (МСК):', currentDay);
-    console.log('Час (МСК):', currentHour);
-    console.log('Последняя публикация цитаты:', state.lastQuoteDate);
+    console.log('=========================================');
+    console.log(`[ВРЕМЯ] Сейчас по Москве: ${today}, день: ${currentDay}, час: ${currentHour}`);
+    console.log('=========================================');
 
     let siteData = { quote: '', announcements: [], weekly: '' };
 
+    // 1. ЦИТАТЫ
     if (state.lastQuoteDate !== today) {
-      console.log('Публикуем новую цитату...');
       const randomQuote = quotes[Math.floor(Math.random() * quotes.length)];
       siteData.quote = randomQuote;
       await sendTelegram('<b>Цитата дня:</b>\n\n' + randomQuote);
@@ -106,63 +100,61 @@ async function main() {
       state.currentQuote = randomQuote;
       console.log('Цитата опубликована.');
     } else {
-      console.log('Цитата сегодня уже публиковалась.');
       siteData.quote = state.currentQuote || '';
     }
 
-    console.log('Обработка объявлений...');
+    // 2. ОБЪЯВЛЕНИЯ
+    const currentTimestamp = Math.floor(now.getTime() / 1000);
     for (const ann of announcements) {
       const annId = ann.id || ann.text.substring(0, 30);
-      console.log('Объявление:', annId);
-      
       if (!state.announcements[annId]) {
-        console.log('Новое объявление, публикуем...');
         state.announcements[annId] = { startTime: currentTimestamp, expired: false };
         await sendTelegram('<b>Объявление:</b>\n\n' + ann.text);
       }
-      
       const annState = state.announcements[annId];
       const ttl = ann.ttlHours || 0;
       if (ttl > 0 && (currentTimestamp - annState.startTime) > (ttl * 3600)) {
         annState.expired = true;
-        console.log('Объявление истекло.');
       }
-      
       if (!annState.expired) {
         siteData.announcements.push(ann.text);
       }
     }
 
+    // 3. НЕДЕЛЬНОЕ РАСПИСАНИЕ (МОЛИТВЫ)
     const slotId = today + '_' + currentDay + '_' + currentHour;
-    console.log('Проверка недельного расписания, слот:', slotId);
+    console.log(`[ПРОВЕРКА РАСПИСАНИЯ] Ищем слот: день="${currentDay}", час="${currentHour}"`);
     
+    if (weekly[currentDay]) {
+        console.log(`[ПРОВЕРКА] В файле есть записи для дня "${currentDay}". Доступные часы:`, Object.keys(weekly[currentDay]));
+        console.log(`[ПРОВЕРКА] Есть ли запись именно на час "${currentHour}"?`, weekly[currentDay][currentHour] ? 'ДА' : 'НЕТ');
+    } else {
+        console.log(`[ПРОВЕРКА] В файле НЕТ записей для дня "${currentDay}"`);
+    }
+
     if (weekly[currentDay] && weekly[currentDay][currentHour] && !state.weeklySlots[slotId]) {
-      console.log('Публикуем недельное расписание...');
+      console.log('Совпадение найдено! Публикуем расписание...');
       let text = weekly[currentDay][currentHour];
       text = text.replace(/\[.*?\]/g, '').trim();
       siteData.weekly = text;
       await sendTelegram('<b>Расписание:</b>\n\n' + text);
       state.weeklySlots[slotId] = true;
       state.currentWeeklyText = text;
-      console.log('Расписание опубликовано.');
+      console.log('Расписание успешно опубликовано.');
     } else if (state.currentWeeklyText && state.lastWeeklyDate === today) {
       siteData.weekly = state.currentWeeklyText;
-      console.log('Используем текущее расписание.');
+      console.log('Расписание на сегодня уже было опубликовано, используем текущее.');
     } else {
-      console.log('Нет расписания для текущего времени или оно уже опубликовано.');
+      console.log('Пропуск: либо нет записи на этот час, либо она уже опубликована.');
     }
     state.lastWeeklyDate = today;
 
-    console.log('Сохраняем локальные файлы...');
+    // Сохранение и загрузка
     fs.writeFileSync('site-data.json', JSON.stringify(siteData, null, 2));
     fs.writeFileSync('state.json', JSON.stringify(state, null, 2));
-    console.log('Локальные файлы сохранены.');
 
-    console.log('Загрузка результатов обратно на хостинг...');
     await client.uploadFrom('site-data.json', 'site-data.json');
-    console.log('site-data.json загружен.');
     await client.uploadFrom('state.json', 'state.json');
-    console.log('state.json загружен.');
     
     console.log('Успешно завершено.');
   } catch (err) {
