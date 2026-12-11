@@ -140,30 +140,43 @@ async function main() {
       }
     }
 
-    const slotId = today + '_' + currentDay + '_' + currentHour;
-    console.log(`[ПРОВЕРКА РАСПИСАНИЯ] Ищем слот: день="${currentDay}", час="${currentHour}"`);
-    
     if (weekly[currentDay]) {
-        console.log(`[ПРОВЕРКА] В файле есть записи для дня "${currentDay}". Доступные часы:`, Object.keys(weekly[currentDay]));
-        console.log(`[ПРОВЕРКА] Есть ли запись именно на час "${currentHour}"?`, weekly[currentDay][currentHour] ? 'ДА' : 'НЕТ');
+      console.log(`[ПРОВЕРКА РАСПИСАНИЯ] День: ${currentDay}, текущий час: ${currentHour}`);
+      console.log(`[ПРОВЕРКА] Доступные часы в файле:`, Object.keys(weekly[currentDay]));
+      
+      let latestText = '';
+      let publishedCount = 0;
+      
+      for (const hourStr in weekly[currentDay]) {
+        const slotHour = parseInt(hourStr, 10);
+        const slotId = today + '_' + currentDay + '_' + slotHour;
+        
+        console.log(`[ПРОВЕРКА] Слот ${slotHour}:00 - время уже наступило? ${currentHour >= slotHour}, уже публиковался? ${state.weeklySlots[slotId] ? 'ДА' : 'НЕТ'}`);
+        
+        if (currentHour >= slotHour && !state.weeklySlots[slotId]) {
+          let text = weekly[currentDay][hourStr];
+          text = text.replace(/\[.*?\]/g, '').trim();
+          
+          console.log(`Публикуем слот ${slotHour}:00...`);
+          await sendTelegram(text);
+          state.weeklySlots[slotId] = true;
+          latestText = text;
+          publishedCount++;
+        }
+      }
+      
+      if (publishedCount > 0) {
+        siteData.weekly = latestText;
+        state.currentWeeklyText = latestText;
+        console.log(`Опубликовано слотов: ${publishedCount}`);
+      } else if (state.currentWeeklyText && state.lastWeeklyDate === today) {
+        siteData.weekly = state.currentWeeklyText;
+        console.log('Используем текущее расписание.');
+      } else {
+        console.log('Нет слотов для публикации.');
+      }
     } else {
-        console.log(`[ПРОВЕРКА] В файле НЕТ записей для дня "${currentDay}"`);
-    }
-
-    if (weekly[currentDay] && weekly[currentDay][currentHour] && !state.weeklySlots[slotId]) {
-      console.log('Совпадение найдено! Публикуем расписание...');
-      let text = weekly[currentDay][currentHour];
-      text = text.replace(/\[.*?\]/g, '').trim();
-      siteData.weekly = text;
-      await sendTelegram(text);
-      state.weeklySlots[slotId] = true;
-      state.currentWeeklyText = text;
-      console.log('Расписание успешно опубликовано.');
-    } else if (state.currentWeeklyText && state.lastWeeklyDate === today) {
-      siteData.weekly = state.currentWeeklyText;
-      console.log('Расписание на сегодня уже было опубликовано, используем текущее.');
-    } else {
-      console.log('Пропуск: либо нет записи на этот час, либо она уже опубликована.');
+      console.log(`[ПРОВЕРКА] В файле НЕТ записей для дня "${currentDay}"`);
     }
     state.lastWeeklyDate = today;
 
