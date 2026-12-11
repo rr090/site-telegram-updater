@@ -8,45 +8,56 @@ function sleep(ms) {
 
 async function sendTelegram(text, retries = 3) {
   console.log('Отправка в Telegram:', text.substring(0, 50) + '...');
-  const url = 'https://api.telegram.org/bot' + process.env.TELEGRAM_BOT_TOKEN + '/sendMessage';
-  const postData = JSON.stringify({ 
-    chat_id: process.env.TELEGRAM_CHAT_ID, 
-    text: text, 
-    parse_mode: 'HTML' 
-  });
   
-  for (let attempt = 1; attempt <= retries; attempt++) {
-    try {
-      const result = await new Promise((resolve, reject) => {
-        const req = https.request(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(postData) },
-          timeout: 30000
-        }, (res) => {
-          let data = '';
-          res.on('data', chunk => data += chunk);
-          res.on('end', () => {
-            console.log('Telegram ответ:', res.statusCode, data.substring(0, 100));
-            if (res.statusCode >= 200 && res.statusCode < 300) resolve(data);
-            else reject(new Error('Telegram error: ' + data));
+  const chatIds = [process.env.TELEGRAM_CHAT_ID];
+  if (process.env.TELEGRAM_CHAT_ID_2) {
+    chatIds.push(process.env.TELEGRAM_CHAT_ID_2);
+  }
+  
+  for (const chatId of chatIds) {
+    console.log(`Отправка в канал: ${chatId}`);
+    
+    for (let attempt = 1; attempt <= retries; attempt++) {
+      try {
+        const url = 'https://api.telegram.org/bot' + process.env.TELEGRAM_BOT_TOKEN + '/sendMessage';
+        const postData = JSON.stringify({ 
+          chat_id: chatId, 
+          text: text, 
+          parse_mode: 'HTML' 
+        });
+        
+        const result = await new Promise((resolve, reject) => {
+          const req = https.request(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(postData) },
+            timeout: 30000
+          }, (res) => {
+            let data = '';
+            res.on('data', chunk => data += chunk);
+            res.on('end', () => {
+              console.log('Telegram ответ:', res.statusCode, data.substring(0, 100));
+              if (res.statusCode >= 200 && res.statusCode < 300) resolve(data);
+              else reject(new Error('Telegram error: ' + data));
+            });
           });
+          req.on('error', reject);
+          req.on('timeout', () => {
+            req.destroy();
+            reject(new Error('Request timeout'));
+          });
+          req.write(postData);
+          req.end();
         });
-        req.on('error', reject);
-        req.on('timeout', () => {
-          req.destroy();
-          reject(new Error('Request timeout'));
-        });
-        req.write(postData);
-        req.end();
-      });
-      return result;
-    } catch (err) {
-      console.log(`Попытка ${attempt}/${retries} не удалась: ${err.message}`);
-      if (attempt < retries) {
-        console.log('Ждем 5 секунд перед повторной попыткой...');
-        await sleep(5000);
-      } else {
-        throw err;
+        console.log(`Успешно отправлено в канал ${chatId}`);
+        break;
+      } catch (err) {
+        console.log(`Попытка ${attempt}/${retries} для канала ${chatId} не удалась: ${err.message}`);
+        if (attempt < retries) {
+          console.log('Ждем 5 секунд перед повторной попыткой...');
+          await sleep(5000);
+        } else {
+          console.error(`Не удалось отправить в канал ${chatId} после ${retries} попыток`);
+        }
       }
     }
   }
