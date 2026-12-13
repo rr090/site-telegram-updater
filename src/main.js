@@ -49,7 +49,7 @@ async function sendTelegram(text, retries = 3) {
           req.end();
         });
         console.log(`Успешно отправлено в канал ${chatId}`);
-        break;
+        await sleep(2000);
       } catch (err) {
         console.log(`Попытка ${attempt}/${retries} для канала ${chatId} не удалась: ${err.message}`);
         if (attempt < retries) {
@@ -123,23 +123,31 @@ async function main() {
 
     let siteData = { quote: '', announcements: [], weekly: '' };
 
-    if (state.lastQuoteDate !== today) {
+    // ЦИТАТА ДНЯ - публикуется только в 7:00 МСК (±1 час)
+    const quoteHour = 7;
+    if (state.lastQuoteDate !== today && Math.abs(currentHour - quoteHour) <= 1) {
       const randomQuote = quotes[Math.floor(Math.random() * quotes.length)];
       siteData.quote = randomQuote;
       await sendTelegram('<b>Цитата дня:</b>\n\n' + randomQuote);
       state.lastQuoteDate = today;
       state.currentQuote = randomQuote;
       console.log('Цитата опубликована.');
-    } else {
+      await sleep(3000);
+    } else if (state.lastQuoteDate === today) {
       siteData.quote = state.currentQuote || '';
+      console.log('Цитата сегодня уже публиковалась.');
+    } else {
+      console.log(`Цитата публикуется в ${quoteHour}:00 МСК. Сейчас ${currentHour}:00.`);
     }
 
+    // ОБЪЯВЛЕНИЯ - публикуем только новые
     const currentTimestamp = Math.floor(now.getTime() / 1000);
     for (const ann of announcements) {
       const annId = ann.id || ann.text.substring(0, 30);
       if (!state.announcements[annId]) {
         state.announcements[annId] = { startTime: currentTimestamp, expired: false };
         await sendTelegram(ann.text);
+        await sleep(3000);
       }
       const annState = state.announcements[annId];
       const ttl = ann.ttlHours || 0;
@@ -151,6 +159,7 @@ async function main() {
       }
     }
 
+    // ЕЖЕНЕДЕЛЬНОЕ РАСПИСАНИЕ - публикуем ТОЛЬКО если текущий час РАВЕН часу слота
     if (weekly[currentDay]) {
       console.log(`[ПРОВЕРКА РАСПИСАНИЯ] День: ${currentDay}, текущий час: ${currentHour}`);
       console.log(`[ПРОВЕРКА] Доступные часы в файле:`, Object.keys(weekly[currentDay]));
@@ -162,9 +171,10 @@ async function main() {
         const slotHour = parseInt(hourStr, 10);
         const slotId = today + '_' + currentDay + '_' + slotHour;
         
-        console.log(`[ПРОВЕРКА] Слот ${slotHour}:00 - время уже наступило? ${currentHour >= slotHour}, уже публиковался? ${state.weeklySlots[slotId] ? 'ДА' : 'НЕТ'}`);
+        console.log(`[ПРОВЕРКА] Слот ${slotHour}:00 - текущий час ${currentHour}, совпадает? ${currentHour === slotHour}, уже публиковался? ${state.weeklySlots[slotId] ? 'ДА' : 'НЕТ'}`);
         
-        if (currentHour >= slotHour && !state.weeklySlots[slotId]) {
+        // ВАЖНО: публикуем ТОЛЬКО если текущий час РАВЕН часу слота
+        if (currentHour === slotHour && !state.weeklySlots[slotId]) {
           let text = weekly[currentDay][hourStr];
           text = text.replace(/\[.*?\]/g, '').trim();
           
@@ -173,6 +183,7 @@ async function main() {
           state.weeklySlots[slotId] = true;
           latestText = text;
           publishedCount++;
+          await sleep(3000);
         }
       }
       
@@ -184,7 +195,7 @@ async function main() {
         siteData.weekly = state.currentWeeklyText;
         console.log('Используем текущее расписание.');
       } else {
-        console.log('Нет слотов для публикации.');
+        console.log('Нет слотов для публикации в текущий час.');
       }
     } else {
       console.log(`[ПРОВЕРКА] В файле НЕТ записей для дня "${currentDay}"`);
