@@ -84,6 +84,21 @@ async function main() {
     await client.downloadTo('announcements.json', 'announcements.json');
     await client.downloadTo('weekly.json', 'weekly.json');
     
+    let settings = { quoteHour: 7 };
+    try {
+      await client.downloadTo('settings.json', 'settings.json');
+      settings = JSON.parse(fs.readFileSync('settings.json', 'utf8'));
+      console.log('Настройки загружены:', settings);
+    } catch (e) {
+      console.log('Файл settings.json не найден, используем значение по умолчанию (7:00).');
+    }
+    
+    const quoteHour = parseInt(settings.quoteHour, 10);
+    if (isNaN(quoteHour) || quoteHour < 0 || quoteHour > 23) {
+      console.log('Неверное значение quoteHour, используем 7:00');
+      quoteHour = 7;
+    }
+    
     let state = { 
       lastQuoteDate: '', 
       announcements: {}, 
@@ -119,12 +134,12 @@ async function main() {
     
     console.log('=========================================');
     console.log(`[ВРЕМЯ] Сейчас по Москве: ${today}, день: ${currentDay}, час: ${currentHour}`);
+    console.log(`[ВРЕМЯ] Цитата должна публиковаться в ${quoteHour}:00`);
     console.log('=========================================');
 
     let siteData = { quote: '', announcements: [], weekly: '' };
 
-    // ЦИТАТА ДНЯ - публикуется только в 7:00 МСК (±1 час)
-    const quoteHour = 7;
+    // ЦИТАТА ДНЯ - публикуется в указанный час (±1 час для надёжности)
     if (state.lastQuoteDate !== today && Math.abs(currentHour - quoteHour) <= 1) {
       const randomQuote = quotes[Math.floor(Math.random() * quotes.length)];
       siteData.quote = randomQuote;
@@ -137,6 +152,7 @@ async function main() {
       siteData.quote = state.currentQuote || '';
       console.log('Цитата сегодня уже публиковалась.');
     } else {
+      siteData.quote = state.currentQuote || '';
       console.log(`Цитата публикуется в ${quoteHour}:00 МСК. Сейчас ${currentHour}:00.`);
     }
 
@@ -173,7 +189,6 @@ async function main() {
         
         console.log(`[ПРОВЕРКА] Слот ${slotHour}:00 - текущий час ${currentHour}, совпадает? ${currentHour === slotHour}, уже публиковался? ${state.weeklySlots[slotId] ? 'ДА' : 'НЕТ'}`);
         
-        // ВАЖНО: публикуем ТОЛЬКО если текущий час РАВЕН часу слота
         if (currentHour === slotHour && !state.weeklySlots[slotId]) {
           let text = weekly[currentDay][hourStr];
           text = text.replace(/\[.*?\]/g, '').trim();
