@@ -93,7 +93,7 @@ async function main() {
       console.log('Файл settings.json не найден, используем значение по умолчанию (7:00).');
     }
     
-    const quoteHour = parseInt(settings.quoteHour, 10);
+    let quoteHour = parseInt(settings.quoteHour, 10);
     if (isNaN(quoteHour) || quoteHour < 0 || quoteHour > 23) {
       console.log('Неверное значение quoteHour, используем 7:00');
       quoteHour = 7;
@@ -140,20 +140,24 @@ async function main() {
     let siteData = { quote: '', announcements: [], weekly: '' };
 
     // ЦИТАТА ДНЯ - публикуется в указанный час (±1 час для надёжности)
-    if (state.lastQuoteDate !== today && Math.abs(currentHour - quoteHour) <= 1) {
-      const randomQuote = quotes[Math.floor(Math.random() * quotes.length)];
-      siteData.quote = randomQuote;
-      await sendTelegram('<b>Цитата дня:</b>\n\n' + randomQuote);
-      state.lastQuoteDate = today;
-      state.currentQuote = randomQuote;
-      console.log('Цитата опубликована.');
-      await sleep(3000);
-    } else if (state.lastQuoteDate === today) {
-      siteData.quote = state.currentQuote || '';
-      console.log('Цитата сегодня уже публиковалась.');
+    // НО только если сегодня еще не публиковали
+    if (state.lastQuoteDate !== today) {
+      // Проверяем, наступил ли нужный час (±1 час)
+      const hourDiff = Math.abs(currentHour - quoteHour);
+      if (hourDiff <= 1) {
+        const randomQuote = quotes[Math.floor(Math.random() * quotes.length)];
+        siteData.quote = randomQuote;
+        await sendTelegram('<b>Цитата дня:</b>\n\n' + randomQuote);
+        state.lastQuoteDate = today;
+        state.currentQuote = randomQuote;
+        console.log('Цитата опубликована.');
+        await sleep(3000);
+      } else {
+        console.log(`Цитата публикуется в ${quoteHour}:00 МСК. Сейчас ${currentHour}:00. Ждем нужного времени.`);
+      }
     } else {
       siteData.quote = state.currentQuote || '';
-      console.log(`Цитата публикуется в ${quoteHour}:00 МСК. Сейчас ${currentHour}:00.`);
+      console.log('Цитата сегодня уже публиковалась.');
     }
 
     // ОБЪЯВЛЕНИЯ - публикуем только новые
